@@ -15,24 +15,18 @@ Portable builds of [Deep-Live-Cam](https://github.com/hacksider/Deep-Live-Cam) �
 
 ## Download
 
-Go to [Releases](../../releases/latest) and grab the right build for your setup:
+| Your GPU | Download | You also need |
+|----------|----------|---------------|
+| Any GPU on Windows | [**directml**](../../releases/latest/download/DeepLiveCam-windows-directml.zip) | Nothing |
+| NVIDIA GTX 16 / RTX 20 or newer | [**cuda**](../../releases/latest/download/DeepLiveCam-windows-cuda.zip) (fastest) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
+| Intel | [**openvino**](../../releases/latest/download/DeepLiveCam-windows-openvino.zip) | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
+| Apple Silicon, macOS 14+ | [**coreml**](../../releases/latest/download/DeepLiveCam-macos-coreml.zip) | Nothing |
 
-| Platform | Build | GPU | Dependencies | Recommended for |
-|----------|-------|-----|--------------|-----------------|
-| Windows | **directml** | Any | None | Most Windows users |
-| Windows | **cuda** | NVIDIA (GTX 16 / RTX 20 or newer) | [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive) + [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
-| Windows | **openvino** | Intel | None | Best performance on modern Intel GPU |
-| macOS 14+ | **coreml** | Apple Silicon | None | macOS users |
+**Not sure?** Take **directml**.
 
-> **cuda** needs an [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
+**Slow?** The app is probably running on the CPU. Update your GPU driver.
 
-> **openvino** needs an up-to-date [Intel graphics driver](https://www.intel.com/content/www/us/en/support/detect.html).
-
-> **Slow?** With an outdated driver the app doesn't show an error, it just runs on the CPU. Update your GPU driver first.
-
-> **Don't trust our binaries?** Fork this repo and run the workflow yourself!
-
-If your GPU isn't supported or unavailable, the app automatically falls back to CPU. CPU mode is **much slower** but works on any machine.
+Older versions are in [Releases](../../releases). Don't trust our binaries? Fork this repo and run the workflow yourself!
 
 ## Usage
 
