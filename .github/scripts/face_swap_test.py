@@ -133,6 +133,8 @@ class WindowsWindow:
         wait_until(f'"{title}" to turn on', lambda: self.control('CheckBox', title).get_toggle_state(), 10)
 
     def choose_file(self, path: Path, save: bool = False) -> None:
+        import win32con
+        import win32gui
         from pywinauto import Desktop
 
         def dialog():
@@ -144,8 +146,11 @@ class WindowsWindow:
         edit = next(e for e in found.descendants(control_type='Edit') if e.automation_id() in ('1148', '1001'))
 
         def entered():
-            # The dialog fills in a default name shortly after it opens
-            edit.iface_value.SetValue(str(path))
+            # Typed as keystrokes, the save dialog can ignore text that is set directly.
+            # Repeated because it fills in a default name shortly after it opens.
+            win32gui.SendMessage(edit.handle, win32con.EM_SETSEL, 0, -1)
+            for character in str(path):
+                win32gui.SendMessage(edit.handle, win32con.WM_CHAR, ord(character), 0)
             time.sleep(1)
             return edit.iface_value.CurrentValue == str(path)
 
