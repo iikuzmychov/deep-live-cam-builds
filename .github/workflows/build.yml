@@ -96,9 +96,8 @@ jobs:
           | Windows | Intel | **openvino** | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
           | macOS 14+ | Apple Silicon | **coreml** | Nothing |
 
-          **Not sure?** On Windows, take **directml**. For the best speed on NVIDIA, take **cuda**.
-
-          **Slow?** The app is probably running on the CPU. Update your GPU driver.
+          > [!TIP]
+          > Not sure which one? On Windows, take **directml**. If the app is slow, update your GPU driver.
 
           ### Usage
 

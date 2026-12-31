@@ -22,11 +22,8 @@ Portable builds of [Deep-Live-Cam](https://github.com/hacksider/Deep-Live-Cam) �
 | Windows | Intel | [**openvino**](../../releases/latest/download/DeepLiveCam-windows-openvino.zip) | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
 | macOS 14+ | Apple Silicon | [**coreml**](../../releases/latest/download/DeepLiveCam-macos-coreml.zip) | Nothing |
 
-**Not sure?** On Windows, take **directml**. For the best speed on NVIDIA, take **cuda**.
-
-**Slow?** The app is probably running on the CPU. Update your GPU driver.
-
-Older versions are in [Releases](../../releases). Don't trust our binaries? Fork this repo and run the workflow yourself!
+> [!TIP]
+> Not sure which one? On Windows, take **directml**. If the app is slow, update your GPU driver.
 
 ## Usage
 
@@ -61,3 +58,5 @@ To use Deep-Live-Cam in Google Meet, Discord, Zoom, or any other video call app,
 A [GitHub Actions workflow](.github/workflows/build.yml) checks [upstream](https://github.com/hacksider/Deep-Live-Cam) daily at 6 AM UTC for new commits. If anything changed, it builds all variants and creates a new draft release.
 
 Every build is then [tested](.github/workflows/test.yml) automatically: a script opens the app, clicks through a face swap and checks that the faces in the result really changed. GitHub's free machines have no usable GPU, so these tests run on the CPU.
+
+Don't trust our binaries? Fork this repo and run the workflow yourself!
