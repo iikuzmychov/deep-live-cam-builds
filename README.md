@@ -15,12 +15,12 @@ Portable builds of [Deep-Live-Cam](https://github.com/hacksider/Deep-Live-Cam) â
 
 ## Download
 
-| Your GPU | Download | You also need |
-|----------|----------|---------------|
-| Any GPU on Windows | [**directml**](../../releases/latest/download/DeepLiveCam-windows-directml.zip) | Nothing |
-| NVIDIA GTX 16 / RTX 20 or newer | [**cuda**](../../releases/latest/download/DeepLiveCam-windows-cuda.zip) (fastest) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
-| Intel | [**openvino**](../../releases/latest/download/DeepLiveCam-windows-openvino.zip) | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
-| Apple Silicon, macOS 14+ | [**coreml**](../../releases/latest/download/DeepLiveCam-macos-coreml.zip) | Nothing |
+| OS | Your GPU | Download | You also need |
+|----|----------|----------|---------------|
+| Windows | Any | [**directml**](../../releases/latest/download/DeepLiveCam-windows-directml.zip) | Nothing |
+| Windows | NVIDIA GTX 16 / RTX 20 or newer | [**cuda**](../../releases/latest/download/DeepLiveCam-windows-cuda.zip) (fastest) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
+| Windows | Intel | [**openvino**](../../releases/latest/download/DeepLiveCam-windows-openvino.zip) | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
+| macOS 14+ | Apple Silicon | [**coreml**](../../releases/latest/download/DeepLiveCam-macos-coreml.zip) | Nothing |
 
 **Not sure?** Take **directml**.
 
