@@ -313,12 +313,7 @@ class GpuMeter:
             if match and match[1] in pids:
                 name = self.names.get((int(match[2], 16), int(match[3], 16)), 'unknown GPU')
                 total[name] = total.get(name, 0) + value / 1e7
-        return total
-
-    def measure(self, what: str, before: dict, minimum: float) -> bool:
-        used = {n: round(t - before.get(n, 0), 2) for n, t in self.seconds().items()}
-        log(f'{what}: seconds of GPU work {used}')
-        return max(used.values(), default=0) >= minimum
+        return {name: round(seconds, 2) for name, seconds in total.items()}
 
 
 def start_app(folder: Path, provider: str, allow_cpu: bool, log_file) -> subprocess.Popen:
@@ -451,6 +446,8 @@ def main() -> None:
     parser.add_argument('--require-gpu', action='store_true')
     parser.add_argument('--work-dir', type=Path)
     args = parser.parse_args()
+    if args.require_gpu and not args.live:
+        parser.error('--require-gpu needs --live, Windows does not count the short work of a single photo with CUDA')
 
     work = (args.work_dir or Path(tempfile.mkdtemp())).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -468,7 +465,7 @@ def main() -> None:
             log(f'Cannot measure GPU work: {e}')
     if args.require_gpu and meter is None:
         raise TestFailure('GPU work can only be measured on Windows with a graphics card')
-    gpu_used = []
+    gpu_used = {}
     ui = MacWindow('DeepLiveCam') if sys.platform == 'darwin' else WindowsWindow('DeepLiveCam.exe')
     app_log = work / 'app.log'
     with open(app_log, 'wb') as log_file:
@@ -479,15 +476,11 @@ def main() -> None:
             time.sleep(2)
             ui.press('Select a face')
             ui.choose_file(source)
-            before = meter.seconds() if meter else {}
             swap_photo(ui, app, faces, source, work)
-            if meter:
-                gpu_used.append(meter.measure('Photo', before, MIN_GPU_SECONDS))
             if args.live:
-                before = meter.seconds() if meter else {}
                 swap_live(ui, app, faces, work)
-                if meter:
-                    gpu_used.append(meter.measure('Live', before, MIN_GPU_SECONDS))
+            gpu_used = meter.seconds() if meter else {}
+            log(f'Seconds of GPU work: {gpu_used}')
             ui.press('Exit')
             try:
                 app.wait(60)
@@ -510,9 +503,9 @@ def main() -> None:
             print(app_log.read_text('utf-8', 'replace'), flush=True)
 
     check_errors(app_log.read_text('utf-8', 'replace'))
-    if args.require_gpu and not all(gpu_used):
+    if args.require_gpu and max(gpu_used.values(), default=0) < MIN_GPU_SECONDS:
         raise TestFailure('the graphics card did not do the work')
-    if args.allow_cpu:
+    if args.allow_cpu and not args.require_gpu:
         log('Not checking the provider, this machine may not have the hardware')
     else:
         check_provider(app_log.read_text('utf-8', 'replace'), PROVIDERS[args.provider])
