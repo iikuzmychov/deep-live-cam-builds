@@ -92,11 +92,11 @@ jobs:
           | OS | Your GPU | Build | You also need |
           |----|----------|-------|---------------|
           | Windows | Any | **directml** | Nothing |
-          | Windows | NVIDIA GTX 16 / RTX 20 or newer | **cuda** (fastest) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
-          | Windows | Intel | **openvino** | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
-          | macOS 14+ | Apple Silicon | **coreml** | Nothing |
+          | Windows | NVIDIA GTX 16, RTX 20+ | **cuda** | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
+          | Windows | Intel | **openvino** | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
+          | macOS 14+ | Apple Silicon | **coreml** | Nothing |
 
-          **Not sure?** Take **directml**.
+          **Not sure?** On Windows, take **directml**. For the best speed on NVIDIA, take **cuda**.
 
           **Slow?** The app is probably running on the CPU. Update your GPU driver.
 
