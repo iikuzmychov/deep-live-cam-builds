@@ -166,9 +166,12 @@ jobs:
           python -c "
           import pathlib, sys
           p = pathlib.Path('modules/core.py')
-          text = p.read_text()
-          text = text.replace('if to_quit: quit()', 'if to_quit: sys.exit()')
-          p.write_text(text)
+          text = p.read_text(encoding='utf-8')
+          # quit() does not exist in a packaged app
+          if ' quit()' not in text:
+              print('::warning::quit() patch no longer matches upstream')
+          text = text.replace(' quit()', ' sys.exit()')
+          p.write_text(text, encoding='utf-8')
           "
           # OpenVINO rejects the whole provider if a listed device (e.g. NPU) is missing,
           # plain AUTO picks from the devices that exist
@@ -463,8 +466,15 @@ jobs:
             DeepLiveCam-*-${{ matrix.name }}.zip \
             --repo ${{ github.repository }}
 
-  publish-release:
+  test:
     needs: [check, build]
+    if: needs.check.outputs.skip == 'false'
+    uses: ./.github/workflows/test.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+
+  publish-release:
+    needs: [check, build, test]
     if: needs.check.outputs.skip == 'false' && inputs.publish
     runs-on: ubuntu-latest
     steps:

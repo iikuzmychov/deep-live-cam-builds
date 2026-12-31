@@ -1,0 +1,98 @@
+name: Test builds
+
+# Downloads the builds of a release, swaps faces by pressing the buttons in the
+# app's window and checks the resulting images
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to test'
+        type: string
+        required: true
+
+permissions:
+  contents: write # needed to see draft releases
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # GitHub's machines have no NVIDIA GPU, so there the cuda build runs on CPU
+        include:
+          - name: directml
+            os: windows-latest
+            asset: DeepLiveCam-windows-directml.zip
+            args: dml --live
+          - name: cuda
+            os: windows-latest
+            asset: DeepLiveCam-windows-cuda.zip
+            args: cuda --live --allow-cpu
+          - name: openvino
+            os: windows-latest
+            asset: DeepLiveCam-windows-openvino.zip
+            args: openvino --live
+          - name: coreml
+            os: macos-latest
+            asset: DeepLiveCam-macos-coreml.zip
+            args: coreml
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install test dependencies
+        shell: bash
+        run: |
+          pip install insightface==1.0.1 onnxruntime opencv-python-headless
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pip install pywinauto pywin32 psutil pyvirtualcam
+          fi
+
+      - name: Enlarge the screen to fit the app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Install OBS (virtual camera)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install obs-studio -y --no-progress
+
+      - name: Download build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "${{ matrix.asset }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z x "${{ matrix.asset }}" > /dev/null
+          else
+            unzip -q "${{ matrix.asset }}" -d DeepLiveCam
+          fi
+          rm "${{ matrix.asset }}"
+
+      - name: Swap faces
+        shell: bash
+        run: python .github/scripts/face_swap_test.py DeepLiveCam ${{ matrix.args }} --work-dir test-results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.name }}
+          path: test-results
+          if-no-files-found: ignore
