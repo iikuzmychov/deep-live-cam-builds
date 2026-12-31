@@ -24,7 +24,11 @@ Go to [Releases](../../releases/latest) and grab the right build for your setup:
 | Windows | **openvino** | Intel | None | Best performance on modern Intel GPU |
 | macOS 14+ | **coreml** | Apple Silicon | None | macOS users |
 
-> **cuda** needs an NVIDIA driver version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
+> **cuda** needs an [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
+
+> **openvino** needs an up-to-date [Intel graphics driver](https://www.intel.com/content/www/us/en/support/detect.html).
+
+> **Slow?** With an outdated driver the app doesn't show an error, it just runs on the CPU. Update your GPU driver first.
 
 > **Don't trust our binaries?** Fork this repo and run the workflow yourself!
 
@@ -60,4 +64,6 @@ To use Deep-Live-Cam in Google Meet, Discord, Zoom, or any other video call app,
 
 ## How builds work
 
-A [GitHub Actions workflow](.github/workflows/build.yml) checks [upstream](https://github.com/hacksider/Deep-Live-Cam) daily at 6 AM UTC for new commits. If anything changed, it builds all variants and create a new release.
+A [GitHub Actions workflow](.github/workflows/build.yml) checks [upstream](https://github.com/hacksider/Deep-Live-Cam) daily at 6 AM UTC for new commits. If anything changed, it builds all variants and creates a new draft release.
+
+Every build is then [tested](.github/workflows/test.yml) automatically: a script opens the app, clicks through a face swap and checks that the faces in the result really changed. GitHub's free machines have no usable GPU, so these tests run on the CPU.
