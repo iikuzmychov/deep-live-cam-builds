@@ -92,11 +92,13 @@ jobs:
           | Platform | Build | GPU | Dependencies | Recommended for |
           |----------|-------|-----|--------------|-----------------|
           | Windows | **directml** | Any | None | Most Windows users |
-          | Windows | **cuda** | NVIDIA | [CUDA 12](https://developer.nvidia.com/cuda-12-6-0-download-archive) + [cuDNN 9](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
+          | Windows | **cuda** | NVIDIA (GTX 16 / RTX 20 or newer) | [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive) + [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
           | Windows | **openvino** | Intel | None | Best performance on modern Intel GPU |
-          | macOS | **coreml** | Apple Silicon | None | Mac M1+ users |
+          | macOS 14+ | **coreml** | Apple Silicon | None | Mac M1+ users |
 
           > **Windows** — not sure? Go with **directml**. It works on any GPU with no extra setup.
+          >
+          > **cuda** needs an NVIDIA driver version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
 
           If your GPU isn't supported or unavailable, the app automatically falls back to CPU.
 
@@ -127,6 +129,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # onnxruntime: packages that replace the ONNX Runtime pinned in upstream's
+        # requirements.txt. Empty means upstream's version is the right one.
         include:
           - name: directml
             os: windows-latest
@@ -134,15 +138,16 @@ jobs:
             provider: dml
           - name: cuda
             os: windows-latest
-            onnxruntime: onnxruntime-gpu
+            onnxruntime: ''
             provider: cuda
           - name: openvino
             os: windows-latest
-            onnxruntime: onnxruntime-openvino
+            # These two versions must match, see the OpenVINO section of upstream's README
+            onnxruntime: onnxruntime-openvino==1.24.1 openvino==2025.4.1
             provider: openvino
           - name: coreml
             os: macos-latest
-            onnxruntime: onnxruntime-silicon
+            onnxruntime: ''
             provider: coreml
     runs-on: ${{ matrix.os }}
 
@@ -165,6 +170,16 @@ jobs:
           text = text.replace('if to_quit: quit()', 'if to_quit: sys.exit()')
           p.write_text(text)
           "
+          # OpenVINO rejects the whole provider if a listed device (e.g. NPU) is missing,
+          # plain AUTO picks from the devices that exist
+          python -c "
+          import pathlib
+          p = pathlib.Path('modules/platform_info.py')
+          text = p.read_text(encoding='utf-8')
+          if 'AUTO:GPU,NPU,CPU' not in text:
+              print('::warning::OpenVINO device patch no longer matches upstream')
+          p.write_text(text.replace('AUTO:GPU,NPU,CPU', 'AUTO'), encoding='utf-8')
+          "
           python -c "
           import pathlib
           p = pathlib.Path('run.py')
@@ -184,12 +199,62 @@ jobs:
           cd upstream
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip uninstall -y torch torchvision torchaudio onnxruntime onnxruntime-gpu onnxruntime-silicon 2>/dev/null || true
+          pip uninstall -y torch torchvision torchaudio 2>/dev/null || true
           if [ "$RUNNER_OS" = "macOS" ]; then
             pip uninstall -y tensorflow 2>/dev/null || true
           fi
-          pip install ${{ matrix.onnxruntime }}
+          if [ -n "${{ matrix.onnxruntime }}" ]; then
+            pip uninstall -y onnxruntime onnxruntime-gpu 2>/dev/null || true
+            pip install ${{ matrix.onnxruntime }}
+          fi
           pip install pyinstaller
+
+      # ONNX Runtime silently falls back to CPU when a provider can't load, so check it explicitly
+      - name: Verify CUDA version
+        if: matrix.name == 'cuda'
+        shell: bash
+        run: |
+          python - << 'PYEOF'
+          import pathlib, onnxruntime
+          dll = pathlib.Path(onnxruntime.__file__).parent / 'capi' / 'onnxruntime_providers_cuda.dll'
+          if b'cublas64_13.dll' not in dll.read_bytes():
+              raise SystemExit(f'onnxruntime-gpu {onnxruntime.__version__} is not built for CUDA 13, update the launcher and the docs')
+          print(f'onnxruntime-gpu {onnxruntime.__version__} is built for CUDA 13')
+          PYEOF
+
+      - name: Verify execution provider
+        if: matrix.name == 'openvino' || matrix.name == 'coreml'
+        shell: bash
+        run: |
+          cd upstream
+          cat > verify_provider.py << 'PYEOF'
+          import sys
+          import numpy as np
+          import onnxruntime as ort
+          from onnx import TensorProto, helper
+
+          if sys.argv[1] == 'openvino':
+              from onnxruntime.tools.add_openvino_win_libs import add_openvino_libs_to_path
+              add_openvino_libs_to_path()
+              from modules import platform_info
+              name = 'OpenVINOExecutionProvider'
+              provider = getattr(platform_info, 'OPENVINO_PROVIDER_CONFIG', name)
+          else:
+              name = provider = 'CoreMLExecutionProvider'
+
+          tensor = lambda n: helper.make_tensor_value_info(n, TensorProto.FLOAT, [1, 4])
+          graph = helper.make_graph([helper.make_node('Add', ['x', 'x'], ['y'])], 'g', [tensor('x')], [tensor('y')])
+          model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=8)
+          session = ort.InferenceSession(model.SerializeToString(), providers=[provider])
+          if session.get_providers()[0] != name:
+              raise SystemExit(f'{name} did not load, got {session.get_providers()}')
+          result = session.run(None, {'x': np.ones((1, 4), np.float32)})[0]
+          if not (result == 2).all():
+              raise SystemExit(f'{name} returned a wrong result: {result}')
+          print(f'{name} works (onnxruntime {ort.__version__})')
+          PYEOF
+          python verify_provider.py ${{ matrix.name }}
+          rm verify_provider.py
 
       - name: Download models
         shell: bash
@@ -244,6 +309,9 @@ jobs:
 
           binaries = collect_dynamic_libs('onnxruntime')
           binaries += collect_dynamic_libs('cv2')
+          if '${{ matrix.name }}' == 'openvino':
+              # onnxruntime looks for the OpenVINO DLLs in <prefix>/Lib/site-packages/openvino/libs
+              binaries += [(src, 'Lib/site-packages/' + dest) for src, dest in collect_dynamic_libs('openvino')]
 
           hiddenimports = [
               'tkinter', 'tkinter_fix', 'customtkinter',
@@ -305,26 +373,28 @@ jobs:
           if [ "${{ matrix.name }}" = "cuda" ]; then
             cat > DeepLiveCam/DeepLiveCam.bat << 'BATEOF'
           @echo off
-          set "CUDA_DIR="
-          for /d %%D in ("C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.*") do set "CUDA_DIR=%%D"
-          if not defined CUDA_DIR (
-            echo [ERROR] CUDA 12 is not installed.
-            echo Download it from: https://developer.nvidia.com/cuda-12-6-0-download-archive
+          set "CUDA_BIN="
+          for /d %%D in ("C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.*") do if exist "%%D\bin\x64\cublas64_13.dll" set "CUDA_BIN=%%D\bin\x64"
+          if not defined CUDA_BIN (
+            echo [ERROR] CUDA 13 is not installed. CUDA 12 is not supported.
+            echo Download it from: https://developer.nvidia.com/cuda-13-2-0-download-archive
             echo.
             pause
             exit /b 1
           )
-          set "CUDNN_DIR="
-          for /d %%D in ("C:\Program Files\NVIDIA\CUDNN\v9.*") do set "CUDNN_DIR=%%D"
-          if not defined CUDNN_DIR (
-            echo [ERROR] cuDNN 9 is not installed.
+          set "CUDNN_BIN="
+          for /d %%D in ("C:\Program Files\NVIDIA\CUDNN\v9.*") do for /d %%A in ("%%D\bin\13*") do (
+            if exist "%%A\cudnn64_9.dll" set "CUDNN_BIN=%%A"
+            if exist "%%A\x64\cudnn64_9.dll" set "CUDNN_BIN=%%A\x64"
+          )
+          if not defined CUDNN_BIN (
+            echo [ERROR] cuDNN 9 for CUDA 13 is not installed.
             echo Download it from: https://developer.nvidia.com/cudnn-downloads
             echo.
             pause
             exit /b 1
           )
-          for /d %%A in ("%CUDNN_DIR%\bin\12.*") do for /d %%X in ("%%A\*") do set "CUDNN_BIN=%%X"
-          set PATH=%CUDA_DIR%\bin;%CUDNN_BIN%;%~dp0;%PATH%
+          set "PATH=%CUDA_BIN%;%CUDNN_BIN%;%~dp0;%PATH%"
           "%~dp0DeepLiveCam.exe" --execution-provider cuda %*
           pause
           BATEOF

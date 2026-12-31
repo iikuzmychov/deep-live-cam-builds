@@ -20,9 +20,11 @@ Go to [Releases](../../releases/latest) and grab the right build for your setup:
 | Platform | Build | GPU | Dependencies | Recommended for |
 |----------|-------|-----|--------------|-----------------|
 | Windows | **directml** | Any | None | Most Windows users |
-| Windows | **cuda** | NVIDIA | [CUDA 12](https://developer.nvidia.com/cuda-12-9-1-download-archive) + [cuDNN 9](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
+| Windows | **cuda** | NVIDIA (GTX 16 / RTX 20 or newer) | [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive) + [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
 | Windows | **openvino** | Intel | None | Best performance on modern Intel GPU |
-| macOS | **coreml** | Apple Silicon | None | macOS users |
+| macOS 14+ | **coreml** | Apple Silicon | None | macOS users |
+
+> **cuda** needs an NVIDIA driver version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
 
 > **Don't trust our binaries?** Fork this repo and run the workflow yourself!
 
