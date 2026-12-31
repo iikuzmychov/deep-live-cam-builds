@@ -132,7 +132,7 @@ class WindowsWindow:
             self.press(title, 'CheckBox')
         wait_until(f'"{title}" to turn on', lambda: self.control('CheckBox', title).get_toggle_state(), 10)
 
-    def choose_file(self, path: Path) -> None:
+    def choose_file(self, path: Path, save: bool = False) -> None:
         from pywinauto import Desktop
 
         def dialog():
@@ -204,6 +204,14 @@ class WindowsWindow:
 class MacWindow:
     """Presses buttons through System Events (needs the Accessibility permission)."""
 
+    WINDOW = '(first window whose name starts with "Deep-Live-Cam")'
+    GROUPS = {
+        'Select a face': 'group "Source Face" of',
+        'Select a target': 'group "Target Face" of',
+        'Many faces': 'group "Face Swapper" of',
+        'Start': 'group "Video Swapping" of',
+    }
+
     def __init__(self, exe_name: str):
         self.exe_name = exe_name
 
@@ -214,50 +222,37 @@ class MacWindow:
             raise RuntimeError(result.stderr.strip())
         return result.stdout.strip()
 
-    def element(self, role: str, title: str, action: str) -> str:
-        return self.script(f'''
-            repeat with w in windows
-                repeat with e in (entire contents of w)
-                    try
-                        if role of e is "{role}" and (name of e is "{title}" or description of e is "{title}") then
-                            {action}
-                        end if
-                    end try
-                end repeat
-            end repeat
-            error "no {role} named {title}"''')
+    def element(self, kind: str, title: str) -> str:
+        return f'{kind} "{title}" of {self.GROUPS.get(title, "")} {self.WINDOW}'
 
     def find(self):
         return 'Deep-Live-Cam' in self.script('get name of windows')
 
     def press(self, title: str) -> None:
         # The click does not return while the file dialog it opened is showing
-        self.element('AXButton', title, 'ignoring application responses\nclick e\nend ignoring\nreturn "ok"')
+        self.script(f'ignoring application responses\nclick {self.element("button", title)}\nend ignoring')
 
     def switch_on(self, title: str) -> None:
-        self.element('AXCheckBox', title, 'if value of e is 0 then click e\nreturn "ok"')
+        box = self.element('checkbox', title)
+        self.script(f'if value of {box} is 0 then click {box}')
+        wait_until(f'"{title}" to turn on', lambda: self.script(f'get value of {box}') == '1', 10)
 
-    def choose_file(self, path: Path) -> None:
+    def choose_file(self, path: Path, save: bool = False) -> None:
+        """Use the "Go to folder" shortcut, which works in every macOS file dialog."""
         time.sleep(3)
         self.script('set frontmost to true')
         self.script('keystroke "g" using {command down, shift down}')
         time.sleep(2)
-        self.script(f'keystroke "{path}"')
-        time.sleep(1)
-        self.script('key code 36')
+        # The save dialog already suggests the file name, it only needs the folder
+        self.script(f'keystroke "{path.parent if save else path}"')
         time.sleep(2)
         self.script('key code 36')
-        time.sleep(2)
+        time.sleep(3)
+        self.script('key code 36')
+        time.sleep(3)
 
     def text(self) -> str:
-        return self.script('''
-            set found to ""
-            repeat with e in (entire contents of window 1)
-                try
-                    if role of e is "AXStaticText" then set found to found & " | " & (value of e as text)
-                end try
-            end repeat
-            return found''')
+        return self.script(f'get value of static texts of {self.WINDOW}')
 
 
 def start_app(folder: Path, provider: str, allow_cpu: bool, log_file) -> subprocess.Popen:
@@ -286,7 +281,7 @@ def swap_photo(ui, app, faces: Faces, source: Path, work: Path) -> None:
     ui.switch_on('Many faces')
     log('Pressing Start')
     ui.press('Start')
-    ui.choose_file(output)
+    ui.choose_file(output, save=True)
     status = wait_until('the swap to finish', lambda: (t := ui.text()) and 'Processing to image' in t and t,
                         SWAP_TIMEOUT, app)
     log(f'App status: {status}')
@@ -413,6 +408,11 @@ def main() -> None:
         except Exception:
             if os.environ.get('CI'):
                 take_screenshot(work / 'failure.png')
+            try:
+                ui.press('Exit')  # the app writes out its log only when it closes by itself
+                app.wait(30)
+            except Exception:
+                pass
             raise
         finally:
             if app.poll() is None:
