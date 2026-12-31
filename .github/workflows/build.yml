@@ -89,18 +89,16 @@ jobs:
 
           ### Which build should I download?
 
-          | Platform | Build | GPU | Dependencies | Recommended for |
-          |----------|-------|-----|--------------|-----------------|
-          | Windows | **directml** | Any | None | Most Windows users |
-          | Windows | **cuda** | NVIDIA (GTX 16 / RTX 20 or newer) | [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive) + [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) | Best performance on modern NVIDIA GPU |
-          | Windows | **openvino** | Intel | None | Best performance on modern Intel GPU |
-          | macOS 14+ | **coreml** | Apple Silicon | None | Mac M1+ users |
+          | Your GPU | Build | You also need |
+          |----------|-------|---------------|
+          | Any GPU on Windows | **directml** | Nothing |
+          | NVIDIA GTX 16 / RTX 20 or newer | **cuda** (fastest) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
+          | Intel | **openvino** | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
+          | Apple Silicon, macOS 14+ | **coreml** | Nothing |
 
-          > **Windows** — not sure? Go with **directml**. It works on any GPU with no extra setup.
-          >
-          > **cuda** needs an NVIDIA driver version 580 or newer. CUDA 12 is not supported. On an older NVIDIA GPU, use **directml**.
+          **Not sure?** Take **directml**.
 
-          If your GPU isn't supported or unavailable, the app automatically falls back to CPU.
+          **Slow?** The app is probably running on the CPU. Update your GPU driver.
 
           ### Usage
 
@@ -381,6 +379,16 @@ jobs:
           if [ "${{ matrix.name }}" = "cuda" ]; then
             cat > DeepLiveCam/DeepLiveCam.bat << 'BATEOF'
           @echo off
+          rem With an older driver the app silently runs on the CPU
+          set "DRIVER=580"
+          for /f "tokens=1 delims=." %%V in ('nvidia-smi --query-gpu^=driver_version --format^=csv^,noheader 2^>nul ^| findstr /r "^[0-9][0-9]*\."') do set "DRIVER=%%V"
+          if %DRIVER% LSS 580 (
+            echo [ERROR] Your NVIDIA driver is too old for CUDA 13: version %DRIVER%, needs 580 or newer.
+            echo Download it from: https://www.nvidia.com/en-us/drivers/
+            echo.
+            pause
+            exit /b 1
+          )
           set "CUDA_BIN="
           for /d %%D in ("C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.*") do if exist "%%D\bin\x64\cublas64_13.dll" set "CUDA_BIN=%%D\bin\x64"
           if not defined CUDA_BIN (
