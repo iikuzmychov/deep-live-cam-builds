@@ -142,7 +142,14 @@ class WindowsWindow:
 
         found = wait_until('the file dialog', dialog, 60)
         edit = next(e for e in found.descendants(control_type='Edit') if e.automation_id() in ('1148', '1001'))
-        edit.iface_value.SetValue(str(path))
+
+        def entered():
+            # The dialog fills in a default name shortly after it opens
+            edit.iface_value.SetValue(str(path))
+            time.sleep(1)
+            return edit.iface_value.CurrentValue == str(path)
+
+        wait_until('the path to be entered', entered, 30)
         found.child_window(auto_id='1', control_type='Button').wrapper_object().invoke()
         wait_until('the file dialog to close', lambda: dialog() is None, 60)
 
@@ -352,6 +359,14 @@ def check_errors(app_log: str) -> None:
         raise TestFailure('the app logged a Python error, see its output above')
 
 
+def take_screenshot(path: Path) -> None:
+    if sys.platform == 'darwin':
+        subprocess.run(['screencapture', '-x', str(path)])
+    else:
+        from PIL import ImageGrab
+        ImageGrab.grab().save(path)
+
+
 def kill(app) -> None:
     if sys.platform == 'win32':
         subprocess.run(['taskkill', '/f', '/t', '/pid', str(app.pid)], capture_output=True)
@@ -395,6 +410,10 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 raise TestFailure('the app did not close after pressing Exit')
             log(f'App closed with code {app.returncode}')
+        except Exception:
+            if os.environ.get('CI'):
+                take_screenshot(work / 'failure.png')
+            raise
         finally:
             if app.poll() is None:
                 kill(app)
