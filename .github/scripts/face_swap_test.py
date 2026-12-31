@@ -220,9 +220,11 @@ class MacWindow:
     def __init__(self, exe_name: str):
         self.exe_name = exe_name
 
+    def command(self, body: str) -> list:
+        return ['osascript', '-e', f'tell application "System Events" to tell process "{self.exe_name}"\n{body}\nend tell']
+
     def script(self, body: str) -> str:
-        source = f'tell application "System Events" to tell process "{self.exe_name}"\n{body}\nend tell'
-        result = subprocess.run(['osascript', '-e', source], capture_output=True, text=True, timeout=120)
+        result = subprocess.run(self.command(body), capture_output=True, text=True, timeout=120)
         if result.returncode:
             raise RuntimeError(result.stderr.strip())
         return result.stdout.strip()
@@ -234,8 +236,10 @@ class MacWindow:
         return 'Deep-Live-Cam' in self.script('get name of windows')
 
     def press(self, title: str) -> None:
-        # The click does not return while the file dialog it opened is showing
-        self.script(f'ignoring application responses\nclick {self.element("button", title)}\nend ignoring')
+        button = self.element('button', title)
+        self.script(f'get name of {button}')
+        # Not waiting, the click does not return while the file dialog it opened is showing
+        subprocess.Popen(self.command(f'click {button}'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def switch_on(self, title: str) -> None:
         box = self.element('checkbox', title)
