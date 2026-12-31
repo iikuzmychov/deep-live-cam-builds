@@ -85,29 +85,41 @@ jobs:
         shell: bash
         run: |
           cat > release-notes.md << 'NOTES'
-          Built from [${{ needs.check.outputs.repo }}](https://github.com/${{ needs.check.outputs.repo }}) @ [`${{ needs.check.outputs.short_sha }}`](https://github.com/${{ needs.check.outputs.repo }}/commit/${{ needs.check.outputs.upstream_sha }})
+          ## Download
 
-          ### Which build should I download?
-
-          | OS | Your GPU | Build | You also need |
-          |----|----------|-------|---------------|
-          | Windows | Any | **directml** | Nothing |
-          | Windows | NVIDIA GTX 16, RTX 20+ | **cuda** | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
-          | Windows | Intel | **openvino** | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
-          | macOS 14+ | Apple Silicon | **coreml** | Nothing |
+          | OS | Your GPU | Download | You also need |
+          |----|----------|----------|---------------|
+          | Windows | Any | [**directml**](https://github.com/${{ github.repository }}/releases/download/${{ needs.check.outputs.tag }}/DeepLiveCam-windows-directml.zip) | Nothing |
+          | Windows | NVIDIA GTX 16, RTX 20+ | [**cuda**](https://github.com/${{ github.repository }}/releases/download/${{ needs.check.outputs.tag }}/DeepLiveCam-windows-cuda.zip) | [Driver 580+](https://www.nvidia.com/en-us/drivers/), [CUDA 13.2](https://developer.nvidia.com/cuda-13-2-0-download-archive), [cuDNN 9 for CUDA 13](https://developer.nvidia.com/cudnn-downloads) |
+          | Windows | Intel | [**openvino**](https://github.com/${{ github.repository }}/releases/download/${{ needs.check.outputs.tag }}/DeepLiveCam-windows-openvino.zip) | [Up-to-date driver](https://www.intel.com/content/www/us/en/support/detect.html) |
+          | macOS 14+ | Apple Silicon | [**coreml**](https://github.com/${{ github.repository }}/releases/download/${{ needs.check.outputs.tag }}/DeepLiveCam-macos-coreml.zip) | Nothing |
 
           > [!TIP]
           > Not sure which one? On Windows, take **directml**. If the app is slow, update your GPU driver.
 
-          ### Usage
+          > [!IMPORTANT]
+          > **Don't trust our binaries?** [Fork this repo](https://github.com/${{ github.repository }}/fork) and run the workflow yourself!
 
-          **Windows:** Extract the zip, run `DeepLiveCam.bat`.
+          ## Usage
 
-          **macOS:** Extract the zip, double-click `DeepLiveCam.command` — macOS will block it the first time. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+          ### Windows
 
-          > **Note:** The first time you click **Live**, macOS will ask for camera access. Approve it, then click **Live** again.
-          >
-          > The first launch on macOS can take around 2 minutes. This is expected; later launches should be much faster.
+          1. Extract the zip
+          2. Run `DeepLiveCam.bat`
+          3. Select a source face and click **Live**
+
+          ### macOS
+
+          1. Extract the zip
+          2. Double-click `DeepLiveCam.command`. macOS blocks it the first time: go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
+          3. Select a source face and click **Live**
+          4. Allow camera access when macOS asks, then click **Live** again
+
+          The first launch on macOS can take around 2 minutes. Later launches are much faster.
+
+          ---
+
+          Built from [${{ needs.check.outputs.repo }}](https://github.com/${{ needs.check.outputs.repo }}) @ [`${{ needs.check.outputs.short_sha }}`](https://github.com/${{ needs.check.outputs.repo }}/commit/${{ needs.check.outputs.upstream_sha }})
           NOTES
 
       - name: Create GitHub Release
