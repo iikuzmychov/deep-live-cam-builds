@@ -37,7 +37,7 @@ PROVIDERS = {
 # Same person is usually above 0.4, different people are around 0
 MIN_SIMILARITY = 0.4
 START_TIMEOUT = 300
-SWAP_TIMEOUT = 900
+SWAP_TIMEOUT = 600
 LIVE_TIMEOUT = 300
 
 
@@ -158,9 +158,6 @@ class WindowsWindow:
         found.child_window(auto_id='1', control_type='Button').wrapper_object().invoke()
         wait_until('the file dialog to close', lambda: dialog() is None, 60)
 
-    def text(self) -> str:
-        return ' | '.join(t for t in self.window.child_window(control_type='StatusBar').wrapper_object().texts() if t)
-
     def select_camera(self, name: str) -> None:
         import win32gui
         import win32process
@@ -215,6 +212,7 @@ class MacWindow:
         'Select a target': 'group "Target Face" of',
         'Many faces': 'group "Face Swapper" of',
         'Start': 'group "Video Swapping" of',
+        'Exit': 'static text 1 of',
     }
 
     def __init__(self, exe_name: str):
@@ -260,9 +258,6 @@ class MacWindow:
         self.script('key code 36')
         time.sleep(3)
 
-    def text(self) -> str:
-        return self.script(f'get value of static texts of {self.WINDOW}')
-
 
 def start_app(folder: Path, provider: str, allow_cpu: bool, log_file) -> subprocess.Popen:
     env = os.environ.copy()
@@ -291,16 +286,22 @@ def swap_photo(ui, app, faces: Faces, source: Path, work: Path) -> None:
     log('Pressing Start')
     ui.press('Start')
     ui.choose_file(output, save=True)
-    status = wait_until('the swap to finish', lambda: (t := ui.text()) and 'Processing to image' in t and t,
-                        SWAP_TIMEOUT, app)
-    log(f'App status: {status}')
-    result = cv2.imread(str(output))
-    if result is None:
-        raise TestFailure('the app did not write an output image')
-    before, after = faces.similarities(faces.photo), faces.similarities(result)
-    log(f'Photo: similarity to the source person before {before}, after {after}')
-    if len(after) != len(before) or min(after) < MIN_SIMILARITY:
-        raise TestFailure('not every face in the photo was swapped')
+    before, after = faces.similarities(faces.photo), []
+
+    def swapped():
+        # The app first copies the photo to the output file and then replaces it. Only the
+        # file is watched, macOS loses track of a window that is asked while it is busy.
+        result = cv2.imread(str(output)) if output.exists() else None
+        if result is None:
+            return False
+        after[:] = faces.similarities(result)
+        return len(after) == len(before) and min(after) >= MIN_SIMILARITY
+
+    try:
+        wait_until('every face in the photo to be swapped', swapped, SWAP_TIMEOUT, app)
+    finally:
+        log(f'Photo: similarity to the source person before {before}, after {after}')
+    time.sleep(5)
 
 
 def swap_live(ui, app, faces: Faces, work: Path) -> None:
