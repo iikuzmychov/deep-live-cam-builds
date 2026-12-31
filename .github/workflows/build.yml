@@ -263,8 +263,13 @@ jobs:
         shell: bash
         run: |
           cd upstream
-          curl -L -o models/inswapper_128_fp16.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/inswapper_128_fp16.onnx?download=true"
-          cp models/inswapper_128_fp16.onnx models/inswapper_128.onnx
+          if [ "${{ matrix.name }}" = cuda ]; then
+            # The fp16 model gives black faces with CUDA on GTX 16xx cards
+            curl -fL -o models/inswapper_128.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/inswapper_128.onnx?download=true"
+          else
+            curl -fL -o models/inswapper_128_fp16.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/inswapper_128_fp16.onnx?download=true"
+            cp models/inswapper_128_fp16.onnx models/inswapper_128.onnx
+          fi
           curl -L -o models/gfpgan-1024.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/gfpgan-1024.onnx?download=true"
           curl -L -o models/GPEN-BFR-256.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/GPEN-BFR-256.onnx?download=true"
           curl -L -o models/GPEN-BFR-512.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/GPEN-BFR-512.onnx?download=true"
