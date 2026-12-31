@@ -1,6 +1,6 @@
 """Swap faces through the window of a packaged Deep-Live-Cam build and check the result.
 
-Usage: python face_swap_test.py <DeepLiveCam folder> <provider> [--allow-cpu] [--live]
+Usage: python face_swap_test.py <DeepLiveCam folder> <provider> [--allow-cpu] [--live] [--require-gpu]
 
 Starts the app with its launcher and presses its buttons the way a user would:
   1. "Select a face" and "Select a target", choosing files in the file dialogs
@@ -11,6 +11,10 @@ Starts the app with its launcher and presses its buttons the way a user would:
 Then checks that every face in the results is recognized as the source person, and
 that the models ran on the requested provider. ONNX Runtime silently falls back to
 CPU, --allow-cpu accepts that on machines without the hardware.
+
+An enabled provider can still do all the work on the CPU (OpenVINO and CoreML choose the
+device themselves). --require-gpu fails unless a graphics card really worked for the app.
+GitHub's free machines have no usable GPU, so run that on a PC that has one.
 
 The photo is the group photo bundled with InsightFace.
 """
@@ -38,6 +42,7 @@ PROVIDERS = {
 MIN_SIMILARITY = 0.4
 START_TIMEOUT = 300
 SWAP_TIMEOUT = 600
+MIN_GPU_SECONDS = 0.1  # it is exactly 0 when only the CPU is used
 LIVE_TIMEOUT = 300
 
 
@@ -158,12 +163,12 @@ class WindowsWindow:
         found.child_window(auto_id='1', control_type='Button').wrapper_object().invoke()
         wait_until('the file dialog to close', lambda: dialog() is None, 60)
 
-    def select_camera(self, name: str) -> None:
+    def select_camera(self, name: str) -> bool:
         import win32gui
         import win32process
         for box in self.window.descendants(control_type='ComboBox'):
             if box.iface_value.CurrentValue == name:
-                return
+                return True
             box.expand()
             time.sleep(1)
             item = next((i for i in box.descendants(control_type='ListItem') if i.window_text() == name), None)
@@ -176,7 +181,7 @@ class WindowsWindow:
                 raise TestFailure('the camera list is covered by another window')
             self.click(popup, item.rectangle())
             wait_until(f'camera "{name}" to be selected', lambda: box.iface_value.CurrentValue == name, 10)
-            return
+            return True
         raise TestFailure(f'camera "{name}" is not in the list')
 
     def capture(self, title: str):
@@ -259,6 +264,63 @@ class MacWindow:
         time.sleep(3)
 
 
+class GpuMeter:
+    """Reads how long each graphics card has worked for the app (Windows only), from the
+    same counters as Task Manager. A provider being enabled does not prove that."""
+
+    def __init__(self, exe_name: str):
+        import win32pdh
+        self.exe_name = exe_name
+        self.names = self.adapters()
+        self.query = win32pdh.OpenQuery()
+        self.counter = win32pdh.AddEnglishCounter(self.query, r'\GPU Engine(*)\Running Time')
+
+    @staticmethod
+    def adapters() -> dict:
+        """Map adapter LUIDs to names through DXGI."""
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        class Description(ctypes.Structure):
+            _fields_ = [('name', wintypes.WCHAR * 128), ('ids', wintypes.UINT * 4), ('memory', ctypes.c_size_t * 3),
+                        ('luid_low', wintypes.DWORD), ('luid_high', wintypes.LONG), ('flags', wintypes.UINT)]
+
+        def method(this, index, *types):
+            table = ctypes.cast(this, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+            return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[index])
+
+        iid = (ctypes.c_ubyte * 16)(*uuid.UUID('770aae78-f26f-4dba-a829-253c83d1b387').bytes_le)
+        factory, names = ctypes.c_void_p(), {}
+        if ctypes.windll.dxgi.CreateDXGIFactory1(iid, ctypes.byref(factory)):
+            return names
+        while True:
+            adapter, description = ctypes.c_void_p(), Description()
+            if method(factory, 12, wintypes.UINT, ctypes.c_void_p)(factory, len(names), ctypes.byref(adapter)):
+                return names
+            method(adapter, 10, ctypes.c_void_p)(adapter, ctypes.byref(description))
+            names[description.luid_high, description.luid_low] = description.name
+            method(adapter, 2)(adapter)
+
+    def seconds(self) -> dict:
+        import psutil
+        import win32pdh
+        pids = {str(p.pid) for p in psutil.process_iter(['name']) if p.info['name'] == self.exe_name}
+        win32pdh.CollectQueryData(self.query)
+        total = {}
+        for instance, value in win32pdh.GetFormattedCounterArray(self.counter, win32pdh.PDH_FMT_LARGE).items():
+            match = re.match(r'pid_(\d+)_luid_0x([0-9A-Fa-f]+)_0x([0-9A-Fa-f]+)_', instance)
+            if match and match[1] in pids:
+                name = self.names.get((int(match[2], 16), int(match[3], 16)), 'unknown GPU')
+                total[name] = total.get(name, 0) + value / 1e7
+        return total
+
+    def measure(self, what: str, before: dict, minimum: float) -> bool:
+        used = {n: round(t - before.get(n, 0), 2) for n, t in self.seconds().items()}
+        log(f'{what}: seconds of GPU work {used}')
+        return max(used.values(), default=0) >= minimum
+
+
 def start_app(folder: Path, provider: str, allow_cpu: bool, log_file) -> subprocess.Popen:
     env = os.environ.copy()
     if sys.platform == 'darwin':
@@ -325,8 +387,8 @@ def swap_live(ui, app, faces: Faces, work: Path) -> None:
         thread.start()
         try:
             ui.press('⟳')
-            time.sleep(3)
-            ui.select_camera('OBS Virtual Camera')
+            # Looking for cameras can take a while
+            wait_until('the camera to be selected', lambda: ui.select_camera('OBS Virtual Camera'), 60, app)
             log('Pressing Live')
             ui.press('Live')
             seen = []
@@ -344,6 +406,7 @@ def swap_live(ui, app, faces: Faces, work: Path) -> None:
                 wait_until('a swapped face in the live window', swapped, LIVE_TIMEOUT, app)
             finally:
                 log(f'Live: similarity to the source person before {before}, after {seen}')
+            time.sleep(10)  # keep running for a while, so that the load can be measured
         finally:
             stop.set()
             thread.join(5)
@@ -385,6 +448,7 @@ def main() -> None:
     parser.add_argument('provider', choices=PROVIDERS)
     parser.add_argument('--allow-cpu', action='store_true')
     parser.add_argument('--live', action='store_true')
+    parser.add_argument('--require-gpu', action='store_true')
     parser.add_argument('--work-dir', type=Path)
     args = parser.parse_args()
 
@@ -396,6 +460,15 @@ def main() -> None:
     source = work / 'source.png'
     cv2.imwrite(str(source), faces.crop(faces.source, 0.5))
 
+    meter = None
+    if sys.platform == 'win32':
+        try:
+            meter = GpuMeter('DeepLiveCam.exe')
+        except Exception as e:
+            log(f'Cannot measure GPU work: {e}')
+    if args.require_gpu and meter is None:
+        raise TestFailure('GPU work can only be measured on Windows with a graphics card')
+    gpu_used = []
     ui = MacWindow('DeepLiveCam') if sys.platform == 'darwin' else WindowsWindow('DeepLiveCam.exe')
     app_log = work / 'app.log'
     with open(app_log, 'wb') as log_file:
@@ -406,9 +479,15 @@ def main() -> None:
             time.sleep(2)
             ui.press('Select a face')
             ui.choose_file(source)
+            before = meter.seconds() if meter else {}
             swap_photo(ui, app, faces, source, work)
+            if meter:
+                gpu_used.append(meter.measure('Photo', before, MIN_GPU_SECONDS))
             if args.live:
+                before = meter.seconds() if meter else {}
                 swap_live(ui, app, faces, work)
+                if meter:
+                    gpu_used.append(meter.measure('Live', before, MIN_GPU_SECONDS))
             ui.press('Exit')
             try:
                 app.wait(60)
@@ -431,6 +510,8 @@ def main() -> None:
             print(app_log.read_text('utf-8', 'replace'), flush=True)
 
     check_errors(app_log.read_text('utf-8', 'replace'))
+    if args.require_gpu and not all(gpu_used):
+        raise TestFailure('the graphics card did not do the work')
     if args.allow_cpu:
         log('Not checking the provider, this machine may not have the hardware')
     else:
