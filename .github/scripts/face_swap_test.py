@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -164,8 +165,6 @@ class WindowsWindow:
         wait_until('the file dialog to close', lambda: dialog() is None, 60)
 
     def select_camera(self, name: str) -> bool:
-        import win32gui
-        import win32process
         for box in self.window.descendants(control_type='ComboBox'):
             if box.iface_value.CurrentValue == name:
                 return True
@@ -176,13 +175,29 @@ class WindowsWindow:
                 box.collapse()
                 continue
             center = item.rectangle().mid_point()
-            popup = win32gui.WindowFromPoint((center.x, center.y))
-            if win32process.GetWindowThreadProcessId(popup)[1] != self.window.process_id():
-                raise TestFailure('the camera list is covered by another window')
-            self.click(popup, item.rectangle())
+            self.click(self.popup_at(center), item.rectangle())
             wait_until(f'camera "{name}" to be selected', lambda: box.iface_value.CurrentValue == name, 10)
             return True
         raise TestFailure(f'camera "{name}" is not in the list')
+
+    def popup_at(self, point) -> int:
+        """Find the app's open list. Unlike WindowFromPoint this also works when the
+        screen is locked or another window covers it."""
+        import win32gui
+        import win32process
+        found = []
+
+        def visit(handle, _):
+            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            if (handle != self.window.handle and win32gui.IsWindowVisible(handle)
+                    and win32process.GetWindowThreadProcessId(handle)[1] == self.window.process_id()
+                    and left <= point.x < right and top <= point.y < bottom):
+                found.append(handle)
+
+        win32gui.EnumWindows(visit, None)
+        if not found:
+            raise TestFailure('the camera list did not open')
+        return found[0]  # the topmost one
 
     def capture(self, title: str):
         """Read a window's pixels, even if another window covers it."""
@@ -266,7 +281,8 @@ class MacWindow:
 
 class GpuMeter:
     """Reads how long each graphics card has worked for the app (Windows only), from the
-    same counters as Task Manager. A provider being enabled does not prove that."""
+    same counters as Task Manager. A provider being enabled does not prove that.
+    On Nvidia cards these counters sometimes stand still or go below zero, see NvidiaMeter."""
 
     def __init__(self, exe_name: str):
         import win32pdh
@@ -316,6 +332,62 @@ class GpuMeter:
         return {name: round(seconds, 2) for name, seconds in total.items()}
 
 
+def gpu_meter(provider: str, exe_name: str):
+    if provider in ('cuda', 'dml'):  # openvino never uses an Nvidia card
+        try:
+            return NvidiaMeter(exe_name)
+        except (OSError, RuntimeError):
+            pass  # no Nvidia card
+    return GpuMeter(exe_name)
+
+
+class NvidiaMeter:
+    """Reads how long the Nvidia card has worked for the app, from Nvidia's driver."""
+
+    def __init__(self, exe_name: str):
+        import ctypes
+
+        class Sample(ctypes.Structure):
+            _fields_ = [('pid', ctypes.c_uint), ('time', ctypes.c_ulonglong), ('load', ctypes.c_uint),
+                        ('memory', ctypes.c_uint), ('encoder', ctypes.c_uint), ('decoder', ctypes.c_uint)]
+
+        self.ctypes, self.Sample, self.exe_name = ctypes, Sample, exe_name
+        self.nvml = ctypes.WinDLL('nvml.dll')
+        self.card = ctypes.c_void_p()
+        name = ctypes.create_string_buffer(96)
+        if (self.nvml.nvmlInit_v2() or self.nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(self.card))
+                or self.nvml.nvmlDeviceGetName(self.card, name, 96)):
+            raise RuntimeError('the Nvidia driver does not answer')
+        self.name = name.value.decode()
+        self.total, self.last = 0.0, 0
+        self.read(count=False)  # skip what happened before the test
+        # The driver remembers only the last seconds
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self) -> None:
+        while True:
+            self.read()
+            time.sleep(0.5)
+
+    def read(self, count: bool = True) -> None:
+        import psutil
+        since, size = self.ctypes.c_ulonglong(self.last), self.ctypes.c_uint(0)
+        self.nvml.nvmlDeviceGetProcessUtilization(self.card, None, self.ctypes.byref(size), since)
+        samples = (self.Sample * max(size.value, 1))()
+        if self.nvml.nvmlDeviceGetProcessUtilization(self.card, samples, self.ctypes.byref(size), since):
+            return  # nothing has used the card since then
+        samples = samples[:size.value]
+        pids = {p.pid for p in psutil.process_iter(['name']) if p.info['name'] == self.exe_name}
+        for sample in samples:
+            if count and self.last and sample.pid in pids:
+                # After a pause in the samples the load is known only for the last moment
+                self.total += sample.load / 100 * min(max(sample.time - self.last, 0) / 1e6, 1)
+        self.last = max([self.last, *(s.time for s in samples)])
+
+    def seconds(self) -> dict:
+        return {self.name: round(self.total, 2)}
+
+
 def start_app(folder: Path, provider: str, allow_cpu: bool, log_file) -> subprocess.Popen:
     env = os.environ.copy()
     if sys.platform == 'darwin':
@@ -361,8 +433,7 @@ def swap_photo(ui, app, faces: Faces, source: Path, work: Path) -> None:
     time.sleep(5)
 
 
-def swap_live(ui, app, faces: Faces, work: Path) -> None:
-    import threading
+def swap_live(ui, app, faces: Faces, work: Path) -> None:
     import pyvirtualcam
     crop = faces.crop(faces.other, 1.0)
     scale = min(640 / crop.shape[1], 480 / crop.shape[0])
@@ -447,7 +518,7 @@ def main() -> None:
     parser.add_argument('--work-dir', type=Path)
     args = parser.parse_args()
     if args.require_gpu and not args.live:
-        parser.error('--require-gpu needs --live, Windows does not count the short work of a single photo with CUDA')
+        parser.error('--require-gpu needs --live, a single photo is too short to measure the work')
 
     work = (args.work_dir or Path(tempfile.mkdtemp())).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -460,7 +531,7 @@ def main() -> None:
     meter = None
     if sys.platform == 'win32':
         try:
-            meter = GpuMeter('DeepLiveCam.exe')
+            meter = gpu_meter(args.provider, 'DeepLiveCam.exe')
         except Exception as e:
             log(f'Cannot measure GPU work: {e}')
     if args.require_gpu and meter is None:
@@ -490,6 +561,11 @@ def main() -> None:
         except Exception:
             if os.environ.get('CI'):
                 take_screenshot(work / 'failure.png')
+            elif sys.platform == 'win32' and ui.window:
+                # Only the app, the rest of a person's screen is private
+                image = ui.capture(ui.window.window_text())
+                if image is not None:
+                    cv2.imwrite(str(work / 'window.png'), image)
             try:
                 ui.press('Exit')  # the app writes out its log only when it closes by itself
                 app.wait(30)
@@ -503,6 +579,8 @@ def main() -> None:
             print(app_log.read_text('utf-8', 'replace'), flush=True)
 
     check_errors(app_log.read_text('utf-8', 'replace'))
+    if args.require_gpu and min(gpu_used.values(), default=0) < 0:
+        raise TestFailure('Windows reported an impossible amount of GPU work, this says nothing about the build')
     if args.require_gpu and max(gpu_used.values(), default=0) < MIN_GPU_SECONDS:
         raise TestFailure('the graphics card did not do the work')
     if args.allow_cpu and not args.require_gpu:
