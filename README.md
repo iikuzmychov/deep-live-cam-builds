@@ -56,8 +56,6 @@ Portable builds of [Deep-Live-Cam](https://github.com/hacksider/Deep-Live-Cam) â
 The **Live Preview** window opens with the swapped face. To stop, close that window.
 
 > [!NOTE]
-> You don't need to select a target. The other green button, **Start**, is only for photos and videos.
->
 > The first time, the app downloads about 340 MB of face models, so it needs internet and may look frozen for a few minutes.
 
 ## Virtual camera (OBS)
