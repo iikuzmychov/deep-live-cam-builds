@@ -497,6 +497,28 @@ jobs:
     with:
       tag: ${{ needs.check.outputs.tag }}
 
+  mark-release:
+    needs: [check, create-release, build, test]
+    # Also runs after a failure, and again when failed jobs are re-run
+    if: always() && needs.create-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show failures in the release title
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: ${{ needs.check.outputs.title }}
+          BUILD: ${{ needs.build.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          if [ "$BUILD" = failure ]; then
+            TITLE="⚠️ Build failed: $TITLE"
+          elif [ "$TEST" = failure ]; then
+            TITLE="⚠️ Tests failed: $TITLE"
+          elif [ "$TEST" != success ]; then
+            TITLE="⚠️ Not tested: $TITLE"
+          fi
+          gh release edit "${{ needs.check.outputs.tag }}" --repo ${{ github.repository }} --title "$TITLE"
+
   publish-release:
     needs: [check, build, test]
     if: needs.check.outputs.skip == 'false' && inputs.publish
