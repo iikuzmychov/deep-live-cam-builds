@@ -33,7 +33,7 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       title: ${{ steps.check.outputs.title }}
     steps:
-      - name: Check for new upstream release
+      - name: Check for new upstream commits
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -112,13 +112,13 @@ jobs:
     with:
       tag: ${{ needs.check.outputs.tag }}
 
-  mark-release:
+  update-release-title:
     needs: [check, create-release, build, test]
-    # Also runs after a failure, and again when failed jobs are re-run
+    # Puts a warning in the title if a build or test failed, removes it after a good re-run
     if: always() && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Show failures in the release title
+      - name: Update release title
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TITLE: ${{ needs.check.outputs.title }}
