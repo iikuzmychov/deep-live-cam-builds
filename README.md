@@ -34,16 +34,31 @@ Portable builds of [Deep-Live-Cam](https://github.com/hacksider/Deep-Live-Cam) �
 
 1. Extract the zip
 2. Run `DeepLiveCam.bat`
-3. Select a source face and click Live
+3. [Turn on Live](#turn-on-live)
 
 
 ### macOS
 
 1. Extract the zip
 2. Double-click `DeepLiveCam.command` — macOS will block it the first time. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
-3. Select a source face and click Live
+3. [Turn on Live](#turn-on-live)
 4. The first time you click **Live**, macOS will ask for camera access. Approve it, then click **Live** again.
 5. The first launch on macOS can take around 2 minutes. This is expected; later launches should be much faster.
+
+## Turn on Live
+
+<img src="img/live.png" width="420" alt="The app window with three steps marked: 1. Select a face, 2. the camera list, 3. the Live button at the bottom">
+
+1. Click **Select a face** and pick a photo of the face you want to use
+2. Choose your camera. If it's not in the list, click **⟳** next to it
+3. Click the green **Live** button at the very bottom. You may need to scroll down
+
+The **Live Preview** window opens with the swapped face. To stop, close that window.
+
+> [!NOTE]
+> You don't need to select a target. The other green button, **Start**, is only for photos and videos.
+>
+> The first time, the app downloads about 340 MB of face models, so it needs internet and may look frozen for a few minutes.
 
 ## Virtual camera (OBS)
 

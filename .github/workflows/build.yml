@@ -106,13 +106,13 @@ jobs:
 
           1. Extract the zip
           2. Run `DeepLiveCam.bat`
-          3. Select a source face and click **Live**
+          3. [Turn on Live](https://github.com/${{ github.repository }}#turn-on-live)
 
           ### macOS
 
           1. Extract the zip
           2. Double-click `DeepLiveCam.command`. macOS blocks it the first time: go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
-          3. Select a source face and click **Live**
+          3. [Turn on Live](https://github.com/${{ github.repository }}#turn-on-live)
           4. Allow camera access when macOS asks, then click **Live** again
 
           The first launch on macOS can take around 2 minutes. Later launches are much faster.
