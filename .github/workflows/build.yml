@@ -94,7 +94,7 @@ jobs:
           SHORT_SHA: ${{ needs.check.outputs.short_sha }}
         run: |
           envsubst < .github/release-notes.md > release-notes.md
-          gh release create "$TAG" --title "$TITLE" --notes-file release-notes.md --draft
+          gh release create "$TAG" --title "⏳ In progress: $TITLE" --notes-file release-notes.md --draft
 
   build:
     needs: [check, create-release]
@@ -114,7 +114,7 @@ jobs:
 
   update-release-title:
     needs: [check, create-release, build, test]
-    # Puts a warning in the title if a build or test failed, removes it after a good re-run
+    # Replaces "In progress" with the result. Also runs after a failure, and again when failed jobs are re-run
     if: always() && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -135,7 +135,7 @@ jobs:
           gh release edit "${{ needs.check.outputs.tag }}" --repo ${{ github.repository }} --title "$TITLE"
 
   publish-release:
-    needs: [check, build, test]
+    needs: [check, build, test, update-release-title]
     if: needs.check.outputs.skip == 'false' && inputs.publish
     runs-on: ubuntu-latest
     steps:
