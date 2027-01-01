@@ -1,0 +1,201 @@
+name: Build zips
+
+# Builds Deep-Live-Cam for every GPU type and uploads the zips to a draft release.
+# Started by build.yml
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: 'Repository to build (owner/name)'
+        type: string
+        required: true
+      commit:
+        description: 'Full SHA of the commit to build'
+        type: string
+        required: true
+      tag:
+        description: 'Release tag to upload the zips to'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # onnxruntime: packages that replace the ONNX Runtime pinned in upstream's
+        # requirements.txt. Empty means upstream's version is the right one.
+        include:
+          - name: directml
+            os: windows-latest
+            onnxruntime: onnxruntime-directml
+            provider: dml
+          - name: cuda
+            os: windows-latest
+            onnxruntime: ''
+            provider: cuda
+          - name: openvino
+            os: windows-latest
+            # These two versions must match, see the OpenVINO section of upstream's README
+            onnxruntime: onnxruntime-openvino==1.24.1 openvino==2025.4.1
+            provider: openvino
+          - name: coreml
+            os: macos-latest
+            onnxruntime: ''
+            provider: coreml
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Clone upstream
+        shell: bash
+        run: |
+          git clone "https://github.com/${{ inputs.repository }}.git" upstream
+          cd upstream
+          git checkout "${{ inputs.commit }}"
+
+      - name: Patch upstream for PyInstaller compatibility
+        shell: bash
+        run: |
+          cd upstream
+          python ../.github/scripts/patch_upstream.py "${{ inputs.repository }}" "${{ inputs.commit }}"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'upstream/requirements.txt'
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          cd upstream
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip uninstall -y torch torchvision torchaudio 2>/dev/null || true
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            pip uninstall -y tensorflow 2>/dev/null || true
+          fi
+          if [ -n "${{ matrix.onnxruntime }}" ]; then
+            pip uninstall -y onnxruntime onnxruntime-gpu 2>/dev/null || true
+            pip install ${{ matrix.onnxruntime }}
+          fi
+          pip install pyinstaller
+
+      - name: Verify execution provider
+        if: matrix.name != 'directml'
+        shell: bash
+        run: |
+          cd upstream
+          python ../.github/scripts/verify_provider.py ${{ matrix.name }}
+
+      - name: Download models
+        shell: bash
+        run: |
+          cd upstream
+          if [ "${{ matrix.name }}" = cuda ]; then
+            # The fp16 model gives black faces with CUDA on GTX 16xx cards
+            curl -fL -o models/inswapper_128.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/inswapper_128.onnx?download=true"
+          else
+            curl -fL -o models/inswapper_128_fp16.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/inswapper_128_fp16.onnx?download=true"
+            cp models/inswapper_128_fp16.onnx models/inswapper_128.onnx
+          fi
+          curl -L -o models/gfpgan-1024.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/gfpgan-1024.onnx?download=true"
+          curl -L -o models/GPEN-BFR-256.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/GPEN-BFR-256.onnx?download=true"
+          curl -L -o models/GPEN-BFR-512.onnx "https://huggingface.co/hacksider/deep-live-cam/resolve/main/GPEN-BFR-512.onnx?download=true"
+
+      - name: Download FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -fL -o ffmpeg.zip "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          7z x ffmpeg.zip -offmpeg_tmp
+          mkdir -p upstream/ffmpeg
+          cp ffmpeg_tmp/ffmpeg-*/bin/ffmpeg.exe upstream/ffmpeg/
+          cp ffmpeg_tmp/ffmpeg-*/bin/ffprobe.exe upstream/ffmpeg/
+
+      - name: Download FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          curl -fL -o ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"
+          unzip ffmpeg.zip -d upstream/ffmpeg
+          curl -fL -o ffprobe.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffprobe.zip"
+          unzip ffprobe.zip -d upstream/ffmpeg
+
+      - name: Build with PyInstaller
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.name }}
+        run: |
+          cd upstream
+          cp ../packaging/deep-live-cam.spec .
+          pyinstaller deep-live-cam.spec --noconfirm
+
+      - name: Create release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cd upstream/dist
+          cp ../ffmpeg/ffmpeg.exe ../ffmpeg/ffprobe.exe DeepLiveCam/
+          if [ "${{ matrix.name }}" = cuda ]; then
+            cp ../../packaging/DeepLiveCam-cuda.bat DeepLiveCam/DeepLiveCam.bat
+          else
+            sed -b 's/__PROVIDER__/${{ matrix.provider }}/' ../../packaging/DeepLiveCam.bat > DeepLiveCam/DeepLiveCam.bat
+          fi
+          7z a -mx1 ../../DeepLiveCam-windows-${{ matrix.name }}.zip DeepLiveCam/
+
+      - name: Create release archive (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd upstream/dist/DeepLiveCam
+          cp ../../ffmpeg/ffmpeg ../../ffmpeg/ffprobe .
+          cp ../../../packaging/DeepLiveCam.command .
+          chmod +x DeepLiveCam.command DeepLiveCam
+          zip -r ../../../DeepLiveCam-macos-coreml.zip .
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cd upstream/dist/DeepLiveCam
+          export PATH="$(pwd):$PATH"
+          timeout 30 ./DeepLiveCam.exe --execution-provider ${{ matrix.provider }} || code=$?
+          if [ "${code:-0}" -eq 124 ]; then
+            echo "Smoke test passed (app started and was killed after timeout)"
+          else
+            echo "Smoke test FAILED with exit code ${code}"
+            exit 1
+          fi
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd upstream/dist/DeepLiveCam
+          brew install coreutils
+          xattr -cr .
+          export PATH="$(pwd):$PATH"
+          gtimeout 60 ./DeepLiveCam --execution-provider ${{ matrix.provider }} || code=$?
+          if [ "${code:-0}" -eq 124 ]; then
+            echo "Smoke test passed (app started and was killed after timeout)"
+          else
+            echo "Smoke test FAILED with exit code ${code}"
+            exit 1
+          fi
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            DeepLiveCam-*-${{ matrix.name }}.zip \
+            --repo ${{ github.repository }}
